@@ -61,6 +61,7 @@ DEFAULT_SILVER_BASE = "s3://dhms-new-stgae/DHMS/NSV/Silver"
 DEFAULT_VALIDATION_OUTPUT = (
     "s3://dhms-new-stgae/DHMS/NSV/Silver/logs check/dedup_validation_summary.xlsx"
 )
+DEFAULT_SURVEY_LIST = str(Path(__file__).resolve().parent / "New survey list.xlsx")
 
 # 10 Silver Parquet tables to process (the 8 "do not consider" tables are excluded).
 TARGET_TABLES = [
@@ -217,8 +218,78 @@ def _write_excel_workbook(
 
 
 # ---------------------------------------------------------------------------
-# Survey discovery
+# Survey discovery / loading from survey list Excel
 # ---------------------------------------------------------------------------
+
+def _s3_prefix_has_objects(s3_client: Any, bucket: str, prefix: str) -> bool:
+    norm_prefix = f"{prefix}/" if prefix and not prefix.endswith("/") else prefix
+    resp = s3_client.list_objects_v2(Bucket=bucket, Prefix=norm_prefix, MaxKeys=1)
+    return resp.get("KeyCount", 0) > 0
+
+
+def _resolve_survey_uri(
+    silver_base: str,
+    zone: str,
+    phase: str,
+    cycle: str,
+    upc: str,
+    s3_client: Any | None = None,
+) -> str:
+    """
+    Build the survey folder URI. Checks `UPC={upc}` first, then falls back
+    to `UPC={upc.replace('/', '_')}` if the first prefix does not exist.
+    """
+    base = silver_base.rstrip("/")
+    rel_raw = f"Zone={zone}/Phase={phase}/Cycle={cycle}/UPC={upc}"
+    rel_underscore = f"Zone={zone}/Phase={phase}/Cycle={cycle}/UPC={upc.replace('/', '_')}"
+    candidates = [f"{base}/{rel_raw}"]
+    if rel_underscore != rel_raw:
+        candidates.append(f"{base}/{rel_underscore}")
+
+    if _is_s3(silver_base):
+        assert s3_client is not None
+        for cand in candidates:
+            bucket, key = _parse_s3_uri(cand)
+            if _s3_prefix_has_objects(s3_client, bucket, key):
+                return cand
+        return candidates[0]
+
+    for cand in candidates:
+        if Path(cand).is_dir():
+            return cand
+    return candidates[0]
+
+
+def load_surveys_from_excel(
+    excel_path: str,
+    silver_base: str,
+    s3_client: Any | None = None,
+) -> list[SurveyLocation]:
+    """Load only the target surveys listed in `New survey list.xlsx`."""
+    df = pd.read_excel(excel_path)
+    required = {"Zone", "Phase", "Cycle", "UPC"}
+    missing = required - set(df.columns)
+    if missing:
+        raise ValueError(f"{excel_path} is missing required columns: {sorted(missing)}")
+
+    surveys: list[SurveyLocation] = []
+    for idx, row in df.iterrows():
+        zone = str(row["Zone"]).strip()
+        phase = str(row["Phase"]).strip()
+        cycle = str(row["Cycle"]).strip()
+        upc = str(row["UPC"]).strip()
+        base_uri = _resolve_survey_uri(silver_base, zone, phase, cycle, upc, s3_client)
+        surveys.append(
+            SurveyLocation(
+                zone=zone,
+                phase=phase,
+                cycle=cycle,
+                upc=upc,
+                base_uri=base_uri,
+            )
+        )
+    return surveys
+
 
 def discover_surveys(silver_base: str, s3_client: Any | None = None) -> list[SurveyLocation]:
     """
@@ -479,6 +550,16 @@ def parse_args() -> argparse.Namespace:
         help="Optional S3 or local Parquet path to persist/reload the open_pool CDR state across runs.",
     )
     parser.add_argument(
+        "--survey-list",
+        default=DEFAULT_SURVEY_LIST,
+        help=f"Excel file listing the target surveys (Zone, Phase, Cycle, UPC) to process (default: {DEFAULT_SURVEY_LIST}).",
+    )
+    parser.add_argument(
+        "--discover-all",
+        action="store_true",
+        help="Ignore --survey-list and scan all surveys under --silver-base instead.",
+    )
+    parser.add_argument(
         "--no-csv",
         action="store_true",
         help="Skip CSV output when --output-base is set (writes Parquet only).",
@@ -497,13 +578,18 @@ def main() -> None:
 
     print(f"Silver base:       {args.silver_base}")
     print(f"Validation output: {args.validation_output}")
+    if not args.discover_all and args.survey_list:
+        print(f"Survey list:       {args.survey_list}")
     if args.output_base:
         print(f"Deduped output:    {args.output_base}")
     if args.open_pool:
         print(f"Open pool state:   {args.open_pool}")
 
-    surveys = discover_surveys(args.silver_base, s3_client)
-    print(f"\nDiscovered {len(surveys)} survey(s).\n")
+    if args.discover_all or not args.survey_list:
+        surveys = discover_surveys(args.silver_base, s3_client)
+    else:
+        surveys = load_surveys_from_excel(args.survey_list, args.silver_base, s3_client)
+    print(f"\nLoaded {len(surveys)} survey(s).\n")
 
     # Independent open_pool per table if --open-pool is used, or fresh [] per survey/table.
     base_pool = _load_open_pool(args.open_pool, s3_client)

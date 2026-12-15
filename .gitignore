@@ -12,6 +12,7 @@ silver_deduped_output/
 *.parquet
 *.csv
 *.xlsx
+!New survey list.xlsx
 
 # Office / editor lock & temp files
 .~lock.*
