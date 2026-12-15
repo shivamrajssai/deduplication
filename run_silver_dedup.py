@@ -428,6 +428,21 @@ def _to_raw_record(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _is_valid_for_dedup(raw_rec: dict[str, Any]) -> bool:
+    """Skip rows missing mandatory spatial fields so `_project_linear_m` never crashes."""
+    if raw_rec.get("lat") is None or raw_rec.get("lon") is None:
+        return False
+    if dedup.DEFECT_GEOMETRY.get(raw_rec["defect_type"]) == "linear":
+        if (
+            raw_rec.get("lat_end") is None
+            or raw_rec.get("lon_end") is None
+            or raw_rec.get("chainage_from_m") is None
+            or raw_rec.get("chainage_to_m") is None
+        ):
+            return False
+    return True
+
+
 def _build_merge_map(pairs: list[tuple[str, str]]) -> dict[str, list[str]]:
     """
     Build connected components from duplicate pairs and map each record ID
@@ -491,7 +506,7 @@ def process_survey_table(
         }, open_pool
 
     rows = table.to_pylist()
-    raw_records = [_to_raw_record(r) for r in rows]
+    raw_records = [rec for rec in (_to_raw_record(r) for r in rows) if _is_valid_for_dedup(rec)]
     result = dedup.run_pipeline(raw_records, open_pool=open_pool)
 
     all_pairs = result["intra_pairs"] + result["inter_pairs"]
