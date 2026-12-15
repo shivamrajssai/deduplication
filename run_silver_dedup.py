@@ -429,15 +429,24 @@ def _to_raw_record(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _is_valid_for_dedup(raw_rec: dict[str, Any]) -> bool:
-    """Skip rows missing mandatory spatial fields so `_project_linear_m` never crashes."""
-    if raw_rec.get("lat") is None or raw_rec.get("lon") is None:
+    """
+    Validate that a row can be normalized and matched by `nhai_dedup_updated`
+    without raising ValueError/TypeError (e.g. missing side, nh_no, datetime,
+    out-of-range coordinates, or linear rows missing endpoint/chainage).
+    Invalid rows are skipped from matching and stay in output as Is_Deduped=NO.
+    """
+    try:
+        cdr = dedup.normalize_record(raw_rec)
+    except (ValueError, TypeError):
         return False
-    if dedup.DEFECT_GEOMETRY.get(raw_rec["defect_type"]) == "linear":
+    if cdr is None:
+        return False
+    if cdr.geometry == "linear":
         if (
-            raw_rec.get("lat_end") is None
-            or raw_rec.get("lon_end") is None
-            or raw_rec.get("chainage_from_m") is None
-            or raw_rec.get("chainage_to_m") is None
+            cdr.lat_end is None
+            or cdr.lon_end is None
+            or cdr.chainage_from_m is None
+            or cdr.chainage_to_m is None
         ):
             return False
     return True
