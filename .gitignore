@@ -1,0 +1,21 @@
+# Python & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+
+# Local data & generated outputs
+Silver/
+silver_deduped_output/
+*.parquet
+*.csv
+*.xlsx
+
+# Office / editor lock & temp files
+.~lock.*
+~$*
+.DS_Store
+*.log
+.env
