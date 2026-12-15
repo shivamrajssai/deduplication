@@ -236,15 +236,24 @@ def _resolve_survey_uri(
     s3_client: Any | None = None,
 ) -> str:
     """
-    Build the survey folder URI. Checks `UPC={upc}` first, then falls back
-    to `UPC={upc.replace('/', '_')}` if the first prefix does not exist.
+    Build the survey folder URI. Checks `UPC={upc_underscore}/dlm_kpi_new`
+    first (e.g. `.../Zone=B/Phase=2/Cycle=1/UPC=N_02001_04007_RJ/dlm_kpi_new`),
+    then falls back to without `dlm_kpi_new` or with raw slash UPC.
     """
     base = silver_base.rstrip("/")
+    upc_underscore = upc.replace("/", "_")
+    rel_underscore = f"Zone={zone}/Phase={phase}/Cycle={cycle}/UPC={upc_underscore}"
     rel_raw = f"Zone={zone}/Phase={phase}/Cycle={cycle}/UPC={upc}"
-    rel_underscore = f"Zone={zone}/Phase={phase}/Cycle={cycle}/UPC={upc.replace('/', '_')}"
-    candidates = [f"{base}/{rel_raw}"]
-    if rel_underscore != rel_raw:
-        candidates.append(f"{base}/{rel_underscore}")
+
+    candidates = [
+        f"{base}/{rel_underscore}/dlm_kpi_new",
+        f"{base}/{rel_underscore}",
+    ]
+    if rel_raw != rel_underscore:
+        candidates.extend([
+            f"{base}/{rel_raw}/dlm_kpi_new",
+            f"{base}/{rel_raw}",
+        ])
 
     if _is_s3(silver_base):
         assert s3_client is not None
