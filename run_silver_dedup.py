@@ -63,7 +63,7 @@ DEFAULT_VALIDATION_OUTPUT = (
 )
 DEFAULT_SURVEY_LIST = str(Path(__file__).resolve().parent / "New survey list.xlsx")
 
-# 10 Silver Parquet tables to process (the 8 "do not consider" tables are excluded).
+# 9 Silver Parquet tables considered for deduplication (the remaining 9 are excluded).
 TARGET_TABLES = [
     "master_cracking_10m",
     "master_cracking_as_per_ca",
@@ -72,7 +72,6 @@ TARGET_TABLES = [
     "master_ravelling_10m",
     "master_roughness_as_per_ca",
     "master_roughness_child_10m",
-    "master_roughness_parent",
     "master_rutting_as_per_ca",
     "master_rutting_child_10m",
 ]
@@ -84,8 +83,8 @@ VALIDATION_COLUMNS = [
     "Cycle",
     "UPC",
     "Total Rows",
-    "Is_Deduped = YES",
-    "Is_Deduped = NO",
+    "Is_Deduped = 1",
+    "Is_Deduped = 0",
     "Duplicate Pairs",
 ]
 
@@ -509,8 +508,8 @@ def process_survey_table(
     if table is None or table.num_rows == 0:
         return {
             "Total Rows": 0,
-            "Is_Deduped = YES": 0,
-            "Is_Deduped = NO": 0,
+            "Is_Deduped = 1": 0,
+            "Is_Deduped = 0": 0,
             "Duplicate Pairs": 0,
         }, open_pool
 
@@ -521,21 +520,21 @@ def process_survey_table(
     all_pairs = result["intra_pairs"] + result["inter_pairs"]
     merge_map = _build_merge_map(all_pairs)
 
-    is_deduped_col: list[str] = []
+    is_deduped_col: list[int] = []
     merge_id_col: list[str | None] = []
     for r in rows:
         rid = str(r["id"])
         similar_ids = merge_map.get(rid)
         if similar_ids:
-            is_deduped_col.append("YES")
+            is_deduped_col.append(1)
             merge_id_col.append(",".join(similar_ids))
         else:
-            is_deduped_col.append("NO")
+            is_deduped_col.append(0)
             merge_id_col.append(None)
 
     if output_base:
-        out_table = table.append_column("Is_Deduped", pa.array(is_deduped_col, type=pa.string()))
-        out_table = out_table.append_column("Merge_id", pa.array(merge_id_col, type=pa.string()))
+        out_table = table.append_column("Is_Deduped", pa.array(is_deduped_col, type=pa.int64()))
+        out_table = out_table.append_column("Merge_ID", pa.array(merge_id_col, type=pa.string()))
         out_prefix = (
             output_base.rstrip("/")
             if survey.is_flat_local
@@ -545,11 +544,11 @@ def process_survey_table(
         if write_csv:
             _write_csv_from_table(out_table, f"{out_prefix}/{table_name}.csv", s3_client)
 
-    yes_count = sum(1 for v in is_deduped_col if v == "YES")
+    deduped_count = sum(is_deduped_col)
     return {
         "Total Rows": len(rows),
-        "Is_Deduped = YES": yes_count,
-        "Is_Deduped = NO": len(rows) - yes_count,
+        "Is_Deduped = 1": deduped_count,
+        "Is_Deduped = 0": len(rows) - deduped_count,
         "Duplicate Pairs": len(all_pairs),
     }, result["updated_pool"]
 
@@ -560,7 +559,7 @@ def process_survey_table(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run NHAI deduplication across Silver surveys and write a 10-sheet Excel validation workbook."
+        description="Run NHAI deduplication across Silver surveys and write a 9-sheet Excel validation workbook."
     )
     parser.add_argument(
         "--silver-base",
@@ -659,7 +658,7 @@ def main() -> None:
     if args.open_pool:
         _save_open_pool(base_pool, args.open_pool, s3_client)
 
-    print(f"\nSaved 10-sheet validation workbook to: {args.validation_output}")
+    print(f"\nSaved 9-sheet validation workbook to: {args.validation_output}")
 
 
 if __name__ == "__main__":
