@@ -68,12 +68,12 @@ TARGET_TABLES = [
     "master_cracking_10m",
     "master_cracking_as_per_ca",
     "master_pothole",
-    "master_ravelling",
-    "master_ravelling_10m",
     "master_roughness_as_per_ca",
     "master_roughness_child_10m",
+    "master_roughness_parent",
     "master_rutting_as_per_ca",
     "master_rutting_child_10m",
+    "master_rutting_parent",
 ]
 
 VALIDATION_COLUMNS = [
