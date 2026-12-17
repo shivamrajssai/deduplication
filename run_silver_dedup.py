@@ -63,17 +63,15 @@ DEFAULT_VALIDATION_OUTPUT = (
 )
 DEFAULT_SURVEY_LIST = str(Path(__file__).resolve().parent / "New survey list.xlsx")
 
-# 9 Silver Parquet tables considered for deduplication (the remaining 9 are excluded).
+# 7 Silver Parquet tables considered for deduplication.
 TARGET_TABLES = [
     "master_cracking_10m",
     "master_cracking_as_per_ca",
     "master_pothole",
     "master_roughness_as_per_ca",
     "master_roughness_child_10m",
-    "master_roughness_parent",
     "master_rutting_as_per_ca",
     "master_rutting_child_10m",
-    "master_rutting_parent",
 ]
 
 VALIDATION_COLUMNS = [
@@ -559,7 +557,7 @@ def process_survey_table(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run NHAI deduplication across Silver surveys and write a 9-sheet Excel validation workbook."
+        description="Run NHAI deduplication across Silver surveys and write a 7-sheet Excel validation workbook."
     )
     parser.add_argument(
         "--silver-base",
@@ -658,7 +656,7 @@ def main() -> None:
     if args.open_pool:
         _save_open_pool(base_pool, args.open_pool, s3_client)
 
-    print(f"\nSaved 9-sheet validation workbook to: {args.validation_output}")
+    print(f"\nSaved 7-sheet validation workbook to: {args.validation_output}")
 
 
 if __name__ == "__main__":
